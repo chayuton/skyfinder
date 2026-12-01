@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../engine/clock.dart';
 import '../engine/engine.dart';
 import '../engine/sky.dart';
 import '../painters/constellation_painter.dart';
@@ -144,7 +145,7 @@ class NightTabView extends StatelessWidget {
     final c = SkyColors.of(context);
     final compact = compactPhone(context);
     final a = s.alm;
-    final d = nightStart(s.now);
+    final d = s.night;
     final moon = sc.moon;
     final mt = a.moonNight;
     final sunset = a.ev.set, dusk = a.ev.astro.dusk;
@@ -516,7 +517,11 @@ class SettingsTabView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text(
-                    'เวลาทั้งหมดแสดงตามเขตเวลาของเครื่อง ถ้าเลือกตำแหน่งข้ามเขตเวลา ให้เทียบเวลาเองด้วย',
+                    observerClock.followsDevice
+                        ? 'ตำแหน่งนี้อยู่นอกประเทศไทย เวลาทั้งหมดจึงแสดงตามเขตเวลาของเครื่อง '
+                            '(${observerClock.label(s.nowMs)}) ถ้าเครื่องตั้งเขตเวลาไม่ตรงกับตำแหน่ง ให้เทียบเวลาเองด้วย'
+                        : 'เวลาทั้งหมดเป็นเวลาประเทศไทย (UTC+7) ตามตำแหน่งที่เลือก '
+                            'ไม่ขึ้นกับเขตเวลาที่ตั้งไว้ในเครื่อง',
                     style: TextStyle(fontSize: 12, height: 1.5, color: c.muted)),
               ),
             ],

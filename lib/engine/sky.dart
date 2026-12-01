@@ -2,6 +2,7 @@
 // interface needs. Still free of Flutter imports so it stays testable.
 
 import 'dart:math' as math;
+import 'clock.dart';
 import 'engine.dart';
 import '../data/stars.dart';
 import '../data/places.dart';
@@ -239,6 +240,11 @@ NearPlace nearestPlace(double lat, double lon) {
 }
 
 // ---------------- time ----------------
+//
+// Every time and date here is read off `observerClock` (engine/clock.dart),
+// which is Thai time anywhere in Thailand, whatever zone the device is set
+// to. The DateTimes these functions take and return are wall-clock times on
+// that clock, carried in UTC DateTimes: see ObserverClock.
 
 const List<String> thaiMonths = [
   'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
@@ -249,24 +255,48 @@ String two(int n) => n.toString().padLeft(2, '0');
 
 String fmtTime(double? jd) {
   if (jd == null) return '—';
-  final dt = DateTime.fromMillisecondsSinceEpoch(msFromJd(jd));
+  final dt = observerClock.wall(msFromJd(jd));
   return '${two(dt.hour)}:${two(dt.minute)}';
 }
 
+/// [dt] is a wall-clock time, such as `AppState.now`.
 String fmtClock(DateTime dt) => '${two(dt.hour)}:${two(dt.minute)}';
 
 /// Thai dates count years from the Buddhist era, 543 ahead of the Gregorian.
 String fmtDate(DateTime d) =>
     '${d.day} ${thaiMonths[d.month - 1]} ${d.year + 543}';
 
+/// Julian Day of the moment the observer's calendar day [t] begins.
 double localMidnightJd(DateTime t) =>
-    jdFromMs(DateTime(t.year, t.month, t.day).millisecondsSinceEpoch);
+    jdFromMs(observerClock.midnight(t.year, t.month, t.day));
 
-/// Before noon, "tonight" still means the night that began yesterday.
-DateTime nightStart(DateTime now) {
-  var d = now;
-  if (d.hour < 12) d = d.subtract(const Duration(days: 1));
-  return DateTime(d.year, d.month, d.day);
+/// Sunrise on the observer's calendar day [day] as a Julian Day, or null
+/// where the Sun does not rise that day.
+double? sunriseOn(DateTime day, double lat, double lon, double h) {
+  final jd0 = localMidnightJd(day);
+  return memo<double?>(
+      'sunrise|${jd0.toStringAsFixed(5)}|${lat.toStringAsFixed(3)}'
+      '|${lon.toStringAsFixed(3)}|$h',
+      () => riseSet('sun', jd0, lat, lon, h).rise);
+}
+
+/// The night [now] falls in, as the date its evening began on.
+///
+/// A night runs from one evening to the next sunrise, so until the Sun is up
+/// "tonight" still means the night that began yesterday, and from sunrise on
+/// it means the coming one. The switch used to be at noon, which left the
+/// whole morning showing a night that was already over: opened at nine, the
+/// tonight tab gave last night's dusk and dawn, every one of them past.
+/// Where the Sun does not rise at all, noon still splits the days.
+DateTime nightStart(DateTime now, double lat, double lon, double h) {
+  final today = DateTime.utc(now.year, now.month, now.day);
+  if (now.hour < 12) {
+    final rise = sunriseOn(today, lat, lon, h);
+    if (rise == null || now.isBefore(observerClock.wall(msFromJd(rise)))) {
+      return today.subtract(const Duration(days: 1));
+    }
+  }
+  return today;
 }
 
 class Almanac {
@@ -314,8 +344,10 @@ String minuteKey(double jd) => (jd * 1440).floor().toString();
 
 Almanac? _almCache;
 
-Almanac almanac(DateTime now, double lat, double lon, double h) {
-  final jd0 = localMidnightJd(nightStart(now));
+/// The almanac of the night whose evening fell on [night], a wall-clock date
+/// such as `nightStart` gives.
+Almanac almanac(DateTime night, double lat, double lon, double h) {
+  final jd0 = localMidnightJd(night);
   final key = '${jd0.toStringAsFixed(4)}|${lat.toStringAsFixed(3)}'
       '|${lon.toStringAsFixed(3)}|$h';
   final c = _almCache;
@@ -400,7 +432,8 @@ List<ShowerView> _activeShowers(DateTime date, double? dusk, double? dawn,
     double lat, double lon, double jdNow) {
   final out = <ShowerView>[];
   for (final s in showerData) {
-    final peak = DateTime(date.year, s.month, s.day);
+    // A wall-clock date like [date], so the difference is in whole days.
+    final peak = DateTime.utc(date.year, s.month, s.day);
     var diff = peak.difference(date).inMinutes / 1440.0;
     if (diff < -200) diff += 365;
     if (diff > 200) diff -= 365;

@@ -4,6 +4,7 @@
 // engine, so `dart test` can check it on its own.
 
 import 'dart:math' as math;
+import 'clock.dart';
 import 'engine.dart';
 
 /// Mean length of a lunation. The real interval between consecutive New Moons
@@ -83,7 +84,10 @@ class PhaseEvent {
   final double jd;
   const PhaseEvent(this.phase, this.jd);
 
-  DateTime get local => DateTime.fromMillisecondsSinceEpoch(msFromJd(jd));
+  /// The instant on the observer's clock: Thai time in Thailand, so the New
+  /// Moon of 7 Jan 2027 at 20:24 UTC is listed on 8 Jan at 03:24, whatever
+  /// zone the device is set to.
+  DateTime get local => observerClock.wall(msFromJd(jd));
 }
 
 /// The instant the Moon next leads the Sun by [target] degrees, searching
@@ -192,7 +196,8 @@ double moonGlare(double illum, double altDeg) {
 
 /// One night's worth of the things that decide whether it is worth going out.
 class NightQuality {
-  /// Date the evening belongs to, at local midnight.
+  /// Date the evening belongs to, as a wall-clock date on the observer's
+  /// clock (see ObserverClock): read its fields, not its instant.
   final DateTime evening;
 
   /// Hours between the end of astronomical twilight and its return.
@@ -252,7 +257,8 @@ class NightQuality {
   }
 }
 
-/// Measures [nights] nights starting with the evening of [from].
+/// Measures [nights] nights starting with the evening of [from], a wall-clock
+/// date on the observer's clock.
 ///
 /// Sun and Moon altitudes are sampled on a five-minute grid rather than solved
 /// for, because the question asked of them here is how *much* of the night is
@@ -260,8 +266,8 @@ class NightQuality {
 /// answers both and costs a few milliseconds for a two-month calendar.
 List<NightQuality> nightCalendar(
     DateTime from, int nights, double lat, double lon, double h) {
-  final jdStart = jdFromMs(DateTime(from.year, from.month, from.day)
-      .millisecondsSinceEpoch);
+  final jdStart =
+      jdFromMs(observerClock.midnight(from.year, from.month, from.day));
   // Every New Moon the span could need, found once. Searching per night
   // instead would repeat the same month-long scan sixty times over.
   final newMoons = <double>[];
@@ -275,7 +281,7 @@ List<NightQuality> nightCalendar(
 
   final out = <NightQuality>[];
   for (var n = 0; n < nights; n++) {
-    final evening = DateTime(from.year, from.month, from.day + n);
+    final evening = DateTime.utc(from.year, from.month, from.day + n);
     out.add(nightQualityAt(evening, lat, lon, h, newMoons: newMoons));
   }
   return out;
@@ -301,27 +307,30 @@ Planner? _cache;
 /// own, in the manner of the almanac cache, keeps it until the date or the
 /// place actually changes.
 Planner planner(DateTime from, int nights, double lat, double lon, double h) {
-  final key = '${from.toIso8601String().substring(0, 10)}|$nights'
+  final start = observerClock.midnight(from.year, from.month, from.day);
+  // The start instant, not just the date: the same date begins at another
+  // moment on another clock.
+  final key = '${from.toIso8601String().substring(0, 10)}|$start|$nights'
       '|${lat.toStringAsFixed(3)}|${lon.toStringAsFixed(3)}|$h';
   final c = _cache;
   if (c != null && c.key == key) return c;
   final p = Planner(
     key,
     nightCalendar(from, nights, lat, lon, h),
-    upcomingPhases(jdFromMs(DateTime(from.year, from.month, from.day)
-        .millisecondsSinceEpoch), nights),
+    upcomingPhases(jdFromMs(start), nights),
   );
   _cache = p;
   return p;
 }
 
 /// One night on its own, for callers that want a single date rather than a run
-/// of them. [jdOverride] takes the place of local midnight on [evening], which
-/// is what lets a test pin an exact instant instead of inheriting whatever
-/// zone the machine running it happens to sit in.
+/// of them. [evening] is a wall-clock date on the observer's clock. [jdOverride]
+/// takes the place of the observer's midnight on [evening], which lets a test
+/// pin an exact instant without going through the clock at all.
 NightQuality nightQualityAt(DateTime evening, double lat, double lon, double h,
     {List<double>? newMoons, double? jdOverride}) {
-  final jd0 = jdOverride ?? jdFromMs(evening.millisecondsSinceEpoch);
+  final jd0 = jdOverride ??
+      jdFromMs(observerClock.midnight(evening.year, evening.month, evening.day));
   // Noon to noon, so the whole night sits inside the window whatever the
   // season does to sunset.
   final start = jd0 + 0.5, end = jd0 + 1.5;

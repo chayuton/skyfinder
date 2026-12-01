@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../engine/clock.dart';
 import '../engine/engine.dart';
 import '../engine/orientation.dart';
 import '../engine/sky.dart';
@@ -65,12 +67,15 @@ class AppState extends ChangeNotifier {
 
   final OrientationSource _orientation = createOrientationSource();
   Timer? _clock, _sensorWait, _publish;
+  late final AppLifecycleListener _lifecycle;
 
   AppState() {
+    _followPlace();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       _now = DateTime.now();
       notifyListeners();
     });
+    _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow);
     _restore();
     // The compass is on screen on every tab, so it starts by itself wherever
     // no permission prompt is in the way. A browser that asks first (Safari,
@@ -84,12 +89,49 @@ class AppState extends ChangeNotifier {
     _clock?.cancel();
     _sensorWait?.cancel();
     _publish?.cancel();
+    _lifecycle.dispose();
     _orientation.stop();
     super.dispose();
   }
 
-  DateTime get now => _now.add(Duration(minutes: offsetMinutes));
-  double get jd => jdFromMs(now.millisecondsSinceEpoch);
+  /// The instant on screen: the real time plus whatever the slider adds.
+  int get nowMs => _now.millisecondsSinceEpoch + offsetMinutes * 60000;
+
+  /// That instant on the observer's clock, which is Thai time anywhere in
+  /// Thailand whatever zone the device is set to. A wall-clock time: read
+  /// its fields, and take the instant from [nowMs] or [jd].
+  DateTime get now => observerClock.wall(nowMs);
+  double get jd => jdFromMs(nowMs);
+
+  /// The night the time on screen belongs to, as the date of its evening.
+  DateTime get night => nightStart(now, lat, lon, height);
+
+  /// Thai time for a place in Thailand, the device's zone anywhere else.
+  void _followPlace() => observerClock = ObserverClock.at(lat, lon);
+
+  // ---------------- coming back to the app ----------------
+
+  /// A phone keeps the app alive in the background for hours, so coming back
+  /// to it is how most people open it. Back after this long it starts again
+  /// from the present, as a cold start would: an offset set last night means
+  /// nothing this morning. A quick look at another app keeps the time that
+  /// was being explored.
+  static const _freshAfter = Duration(minutes: 30);
+  DateTime? _hiddenAt;
+
+  void _onHide() => _hiddenAt ??= DateTime.now();
+
+  void _onShow() {
+    final hidden = _hiddenAt;
+    _hiddenAt = null;
+    _now = DateTime.now();
+    if (hidden != null && _now.difference(hidden) >= _freshAfter) {
+      offsetMinutes = 0;
+    }
+    // Repaint at once rather than on the next tick, so the first frame back
+    // does not show the time the app was put away at.
+    notifyListeners();
+  }
 
   Scene? _scene;
   double _sceneJd = double.nan, _sceneLat = double.nan;
@@ -117,7 +159,7 @@ class AppState extends ChangeNotifier {
     return fresh;
   }
 
-  Almanac get alm => almanac(now, lat, lon, height);
+  Almanac get alm => almanac(night, lat, lon, height);
 
   // ---------------- persistence ----------------
 
@@ -141,6 +183,7 @@ class AppState extends ChangeNotifier {
       faceLock = m['faceLock'] as bool? ?? faceLock;
       magLim = (m['magLim'] as num?)?.toDouble() ?? magLim;
       nightMode = m['night'] as bool? ?? nightMode;
+      _followPlace();
       notifyListeners();
     } catch (_) {
       // a corrupt or unavailable store should never stop the app opening
@@ -230,6 +273,7 @@ class AppState extends ChangeNotifier {
     lat = la;
     lon = lo;
     height = h;
+    _followPlace();
     _save();
     notifyListeners();
   }

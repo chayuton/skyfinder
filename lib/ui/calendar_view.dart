@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/calendar.dart';
+import '../engine/clock.dart';
 import '../engine/sky.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
@@ -33,7 +34,7 @@ class _MoonCalendarSectionState extends State<MoonCalendarSection> {
   Widget build(BuildContext context) {
     final s = widget.s;
     final c = SkyColors.of(context);
-    final start = nightStart(s.now);
+    final start = s.night;
 
     final p = planner(start, _horizon, s.lat, s.lon, s.height);
     final nights = p.nights;
@@ -449,7 +450,8 @@ class _MoonCalendarSectionState extends State<MoonCalendarSection> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
-                'เวลาเป็นเวลาประเทศไทย คำนวณจากตำแหน่งจริงของดวงจันทร์'
+                '${observerClock.followsDevice ? 'เวลาตามเขตเวลาของเครื่อง' : 'เวลาเป็นเวลาประเทศไทย'}'
+                ' คำนวณจากตำแหน่งจริงของดวงจันทร์'
                 'กับดวงอาทิตย์ ไม่ได้อ่านจากปฏิทินจันทรคติ วันจันทร์ดับจริง'
                 'จึงตรงกับแรม 14 ค่ำ แรม 15 ค่ำ หรือขึ้น 1 ค่ำ ก็ได้ '
                 'แล้วแต่เดือน',
