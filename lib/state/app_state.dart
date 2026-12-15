@@ -12,6 +12,7 @@ import '../engine/engine.dart';
 import '../engine/orientation.dart';
 import '../engine/sky.dart';
 import 'orientation_source.dart';
+import 'sky_view.dart';
 
 enum SkyTab { sky, aim, con, list, night, settings }
 
@@ -53,6 +54,11 @@ class AppState extends ChangeNotifier {
   String listFilter = 'all';
   String conFilter = 'now';
 
+  /// The sky map's zoom. A notifier of its own, apart from the rest of the
+  /// state, because a pinch changes it every frame and only the dome needs to
+  /// repaint for that, not the whole app.
+  final ValueNotifier<SkyView> skyView = ValueNotifier(SkyView.whole);
+
   // sensors
   bool sensorOn = false;       // readings are live
   bool sensorStarting = false; // waiting on a permission prompt or a reading
@@ -91,6 +97,7 @@ class AppState extends ChangeNotifier {
     _publish?.cancel();
     _lifecycle.dispose();
     _orientation.stop();
+    skyView.dispose();
     super.dispose();
   }
 

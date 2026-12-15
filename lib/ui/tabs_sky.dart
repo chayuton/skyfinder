@@ -4,6 +4,8 @@ import '../engine/engine.dart';
 import '../engine/sky.dart';
 import '../painters/sky_painter.dart';
 import '../state/app_state.dart';
+import '../state/sky_view.dart';
+import 'sky_dome.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -38,13 +40,12 @@ class SkyTabView extends StatelessWidget {
         LayoutBuilder(
           builder: (_, box) {
             final w = box.maxWidth;
-            return GestureDetector(
-              onTapUp: (d) => _tap(d.localPosition, w),
-              child: SizedBox(
-                width: w,
-                height: w,
-                child: CustomPaint(painter: SkyDomePainter(sc, s, c)),
-              ),
+            return SkyDome(
+              width: w,
+              view: s.skyView,
+              rotation: mapRotation(s),
+              painter: SkyDomePainter(sc, s, c),
+              onTapSky: _pickAt,
             );
           },
         ),
@@ -109,14 +110,18 @@ class SkyTabView extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 22, bottom: 10),
-          child: Text(
-            'ดวงอาทิตย์อยู่ที่ ${sc.sunAlt.toStringAsFixed(1)}° '
-            '${sc.sunAlt > 0 ? 'เหนือ' : 'ใต้'}ขอบฟ้า · '
-            '${darknessLabel(sc.sunAlt)} · แตะที่ดาวบนแผนที่เพื่อดูรายละเอียด',
-            style: TextStyle(
-                fontSize: compact ? 10.8 : 11.5,
-                height: 1.6,
-                color: c.dim),
+          child: ValueListenableBuilder<SkyView>(
+            valueListenable: s.skyView,
+            builder: (context, v, _) => Text(
+              'ดวงอาทิตย์อยู่ที่ ${sc.sunAlt.toStringAsFixed(1)}° '
+              '${sc.sunAlt > 0 ? 'เหนือ' : 'ใต้'}ขอบฟ้า · '
+              '${darknessLabel(sc.sunAlt)} · แตะที่ดาวบนแผนที่เพื่อดูรายละเอียด · '
+              '${v.zoomed ? 'ลากเพื่อเลื่อนดูส่วนอื่น' : 'ถ่างสองนิ้วหรือกด + เพื่อซูม'}',
+              style: TextStyle(
+                  fontSize: compact ? 10.8 : 11.5,
+                  height: 1.6,
+                  color: c.dim),
+            ),
           ),
         ),
       ],
@@ -144,15 +149,16 @@ class SkyTabView extends StatelessWidget {
     );
   }
 
-  void _tap(Offset p, double w) {
-    final radius = w / 2 - 22;
-    final u = domeUnproject(p, radius, Offset(w / 2, w / 2), mapRotation(s));
+  /// The object nearest a tap. Distances are judged as they look on screen:
+  /// zoomed in, a fingertip covers less sky, so it can pick out one of two
+  /// close stars.
+  void _pickAt(({double alt, double az}) u, double zoom) {
     if (u.alt < -3) return;
     Selection? best;
     var bd = 7.0;
     for (final b in sc.bodies) {
       if (b.alt < -1) continue;
-      final d = angSep(u.alt, u.az, b.alt, b.az);
+      final d = angSep(u.alt, u.az, b.alt, b.az) * zoom;
       if (d < bd) {
         bd = d;
         best = Selection('body', b.id);
@@ -160,7 +166,7 @@ class SkyTabView extends StatelessWidget {
     }
     for (final sv in sc.stars) {
       if (sv.alt < 0 || sv.ref.mag > s.magLim) continue;
-      final d = angSep(u.alt, u.az, sv.alt, sv.az) + sv.ref.mag * 0.25;
+      final d = angSep(u.alt, u.az, sv.alt, sv.az) * zoom + sv.ref.mag * 0.25;
       if (d < bd) {
         bd = d;
         best = Selection('star', sv.ref.id);
@@ -168,7 +174,7 @@ class SkyTabView extends StatelessWidget {
     }
     for (final o in sc.dsos) {
       if (o.alt < 0) continue;
-      final d = angSep(u.alt, u.az, o.alt, o.az);
+      final d = angSep(u.alt, u.az, o.alt, o.az) * zoom;
       if (d < bd) {
         bd = d;
         best = Selection('dso', o.ref.id);
