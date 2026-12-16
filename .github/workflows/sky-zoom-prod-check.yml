@@ -1,0 +1,31 @@
+# Temporary: drives the sky map's zoom on the live site in headless Chromium
+# with real touch, mouse and wheel input. Lives only on the
+# check/sky-zoom-prod branch, which is deleted once it has run.
+name: sky-zoom-prod-check
+
+on:
+  push:
+    branches: [check/sky-zoom-prod]
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: what the live site serves
+        run: |
+          curl -sSI https://skyfinder4u.vercel.app/ | grep -iE '^(HTTP|age|x-vercel-id|last-modified|etag)' || true
+          curl -sS https://skyfinder4u.vercel.app/main.dart.js | grep -c 'ดูทั้งฟ้า' || true
+      - name: drive the zoom on skyfinder4u.vercel.app
+        env:
+          BASE: https://skyfinder4u.vercel.app/
+        run: |
+          mkdir -p /tmp/e2e && cd /tmp/e2e
+          npm init -y >/dev/null
+          npm i playwright@1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+          cp "$GITHUB_WORKSPACE/tool/sky_zoom_browser_check.mjs" .
+          node sky_zoom_browser_check.mjs
